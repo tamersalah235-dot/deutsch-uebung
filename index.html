@@ -235,10 +235,21 @@ html[data-tts="off"] .spk-big{display:none}
 .qbox .qtext{font-size:14.5px;font-weight:600;margin:0 0 4px}
 .qbox .options{margin:10px 0 0}
 .qbox .callout{margin:10px 0 0}
-.proof{font-size:14.5px;font-weight:600;margin:8px 0 0;padding:8px 12px;border-radius:10px;background:var(--a1-soft);border:1px solid var(--a1-line)}.ansrow{margin:8px 0 0}
+.proof{font-size:14.5px;font-weight:600;margin:8px 0 0;padding:8px 12px;border-radius:10px;background:var(--a1-soft);border:1px solid var(--a1-line)}.btn.is-off{visibility:hidden;pointer-events:none}
+.spk .ic-stop{display:none}
+.spk.on .ic-play{display:none}
+.spk.on .ic-stop{display:block}
+.spk-big.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.spk-stop{min-height:0;padding:9px 16px;font-size:13px}
+html[data-tts="off"] .spk-stop{display:none}
+.audiobar{position:fixed;inset-inline:0;bottom:0;z-index:90;display:flex;gap:12px;align-items:center;justify-content:center;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(26,22,18,.95);color:#fff;font-size:14px;box-shadow:0 -6px 18px rgba(0,0,0,.18)}
+.audiobar.is-off{display:none}
+.audiobar-txt{font-weight:600}
+.audiobar-btn{background:#fff;color:#1b1512;border:0;border-radius:999px;padding:9px 18px;font:inherit;font-weight:700;cursor:pointer}
+.audiobar-btn:active{transform:scale(.97)}
+.ansrow{margin:8px 0 0}
 .ansbtn{padding:5px 14px;font-size:12.5px;border-radius:999px;min-height:0;line-height:1.5}
 .ansbox{margin:10px 0 0}
-.repnote{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:rgba(255,193,7,.12);border:1px solid rgba(255,193,7,.35);font-size:13px;line-height:1.7}
 
 </style>
 </head>
@@ -370,7 +381,7 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
   /* النطق: من صوت المتصفح نفسه، من غير ملفات صوت ولا إنترنت */
   var TTS = (function () {
     var synth = window.speechSynthesis || null;
-    var voice = null, tries = 0, seq = 0;
+    var voice = null, tries = 0, seq = 0, ttsOn = false;
     function pick() {
       if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return null;
       var list = synth.getVoices() || [], de = [], i;
@@ -380,11 +391,23 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
       return de[0];
     }
     function clear() {
-      var m = document.querySelectorAll('.spk.on');
-      for (var i = 0; i < m.length; i++) m[i].classList.remove('on');
+      var m = document.querySelectorAll('.spk.on, .spk-big.on');
+      for (var i = 0; i < m.length; i++) {
+        m[i].classList.remove('on');
+        var s = m[i].__stopBtn;
+        if (s) { s.classList.add('is-off'); s.disabled = true; s.setAttribute('aria-hidden', 'true'); }
+      }
     }
     function say(text, el) {
       if (!synth || !voice) return false;
+      if (typeof lsnAudio !== 'undefined' && lsnAudio && !lsnAudio.paused && typeof lsnPause === 'function') {
+        try { lsnPause(); } catch (e) {}
+      }
+      if (typeof listenAudio !== 'undefined' && listenAudio && !listenAudio.paused) {
+        try { listenAudio.pause(); } catch (e) {}
+        state.listen.playing = false; state.listen.finished = false;
+        if (state.tab === 'listen') go();
+      }
       seq++;
       var mine = seq;
       try { synth.cancel(); } catch (e) {}
@@ -395,16 +418,24 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
         u.rate = 0.85;
         u.pitch = 1;
         clear();
-        if (el) el.classList.add('on');
-        u.onend = u.onerror = function () { if (mine === seq) clear(); };
+        ttsOn = true;
+        if (el) {
+          el.classList.add('on');
+          var sb = el.__stopBtn;
+          if (sb) { sb.classList.remove('is-off'); sb.disabled = false; sb.setAttribute('aria-hidden', 'false'); }
+        }
+        u.onend = u.onerror = function () { if (mine === seq) { ttsOn = false; clear(); syncAudioBar(); } };
         synth.speak(u);
+        syncAudioBar();
         return true;
-      } catch (e) { clear(); return false; }
+      } catch (e) { ttsOn = false; clear(); syncAudioBar(); return false; }
     }
     function stop() {
       seq++;
+      ttsOn = false;
       try { if (synth) synth.cancel(); } catch (e) {}
       clear();
+      syncAudioBar();
     }
     function sync() {
       voice = pick();
@@ -422,17 +453,23 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
     } else {
       document.documentElement.setAttribute('data-tts', 'off');
     }
-    return { say: say, stop: stop };
+    return { say: say, stop: stop, isOn: function () { return ttsOn; } };
   })();
 
   /* زر صغير جانب كل كلمة أو جملة ألمانية */
   function spk(text, label) {
     var t = label || 'اسمع النطق';
     var b = h('button', { class: 'spk', type: 'button', title: t, 'aria-label': t });
-    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 9.4h3.1L11.7 5v14L6.7 14.6H3.6z" fill="currentColor"/><path d="M15.3 8.6a4.8 4.8 0 0 1 0 6.8M17.8 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+    b.innerHTML = '<svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 9.4h3.1L11.7 5v14L6.7 14.6H3.6z" fill="currentColor"/><path d="M15.3 8.6a4.8 4.8 0 0 1 0 6.8M17.8 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><svg class="ic-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.4" y="6.4" width="11.2" height="11.2" rx="2" fill="currentColor"/></svg>';
     b.addEventListener('click', function (ev) {
       ev.preventDefault(); ev.stopPropagation();
-      if (listenAudio && !listenAudio.paused) { try { listenAudio.pause(); } catch (e) {} }
+      if (b.classList.contains('on')) { TTS.stop(); return; }
+      if (lsnAudio && !lsnAudio.paused) lsnPause();
+      if (listenAudio && !listenAudio.paused) {
+        try { listenAudio.pause(); } catch (e) {}
+        state.listen.playing = false; state.listen.finished = false;
+        if (state.tab === 'listen') go();
+      }
       TTS.say(text, b);
     });
     return b;
@@ -442,6 +479,7 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
   function iconSvg(kind) {
     if (kind === 'play') return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.6v12.8L19 12z" fill="currentColor"/></svg>';
     if (kind === 'replay') return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M20.2 3.4v4.6h-4.6z" fill="currentColor"/></svg>';
+    if (kind === 'stop') return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.6" y="6.6" width="10.8" height="10.8" rx="2.2" fill="currentColor"/></svg>';
     return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 9.4h3.1L11.7 5v14L6.7 14.6H3.6z" fill="currentColor"/><path d="M15.3 8.6a4.8 4.8 0 0 1 0 6.8M17.8 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
   }
   function iconBtn(label, cls, onClick, icon) {
@@ -452,7 +490,16 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
   }
   function speakBtn(text, label) {
     var wrap = h('span', { class: 'btnrow' });
-    add(wrap, btn('🔊 ' + (label || 'اسمع'), 'secondary spk-big', function () { TTS.say(text, null); }));
+    var b = btn('🔊 ' + (label || 'اسمع'), 'secondary spk-big', function () {
+      if (b.classList.contains('on')) { TTS.stop(); return; }
+      TTS.say(text, b);
+    });
+    var s = btn('وقّف', 'secondary spk-stop is-off', function () { TTS.stop(); });
+    s.disabled = true;
+    s.setAttribute('aria-hidden', 'true');
+    b.__stopBtn = s;
+    add(wrap, b);
+    add(wrap, s);
     return wrap;
   }
 
@@ -469,7 +516,38 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
 
   function setLevel(v) { state.level = v; sset('du.level.v1', v); }
   // Re-draw and keep the reader where they were. Only a change of view (tab, lesson) goes to the top.
-  function go() { render(); }
+  /* ---------- الصوت: حاجة واحدة بتشتغل، وزرار وقف ظاهر دايماً ---------- */
+  var AUDIO_BAR = null;
+  function anyAudio() {
+    if (document.querySelector('.spk.on, .spk-big.on')) return true;
+    if (TTS.isOn && TTS.isOn()) return true;
+    if (typeof lsnAudio !== 'undefined' && lsnAudio && !lsnAudio.paused) return true;
+    if (typeof listenAudio !== 'undefined' && listenAudio && !listenAudio.paused) return true;
+    return false;
+  }
+  function syncAudioBar() {
+    if (!AUDIO_BAR) {
+      var bar = h('div', { class: 'audiobar is-off', id: 'audiobar' });
+      add(bar, h('span', { class: 'audiobar-txt', text: 'الصوت شغال' }));
+      var sb = h('button', { class: 'audiobar-btn', type: 'button', text: 'وقّف الصوت' });
+      sb.addEventListener('click', function () { stopAllAudio(); });
+      add(bar, sb);
+      document.body.appendChild(bar);
+      AUDIO_BAR = bar;
+    }
+    AUDIO_BAR.classList[anyAudio() ? 'remove' : 'add']('is-off');
+  }
+  function stopAllAudio() {
+    try { TTS.stop(); } catch (e) {}
+    if (typeof lsnPause === 'function') { try { lsnPause(); } catch (e) {} }
+    if (typeof listenAudio !== 'undefined' && listenAudio && !listenAudio.paused) {
+      try { listenAudio.pause(); } catch (e) {}
+      state.listen.playing = false; state.listen.finished = false;
+      if (state.tab === 'listen') go();
+    }
+    syncAudioBar();
+  }
+  function go() { render(); syncAudioBar(); }
   function goTop() { render({ top: true }); }
   var revealTimer = null;
 
@@ -863,13 +941,33 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
     if (!state.lsn[k]) state.lsn[k] = { played: false, playing: false, finished: false, revealed: false, failed: false, ans: {}, ansRev: {} };
     return state.lsn[k];
   }
-  function lsnPause() {
+  var lsnStopBtn = null, lsnReplayBtn = null, lsnStatusEl = null;
+  function lsnSync(k) {
+    k = k || lsnKey;
+    var L = LESSON_LISTEN[k]; if (!L) return;
+    var st = lsnState(k);
+    if (lsnReplayBtn) lsnReplayBtn.classList[st.played ? 'remove' : 'add']('is-off');
+    if (lsnStopBtn) {
+      lsnStopBtn.classList[st.playing ? 'remove' : 'add']('is-off');
+      lsnStopBtn.disabled = !st.playing;
+      lsnStopBtn.setAttribute('aria-hidden', st.playing ? 'false' : 'true');
+    }
+    if (lsnStatusEl) lsnStatusEl.textContent = lsnStatus(L, st);
+    if (typeof syncAudioBar === 'function') syncAudioBar();
+  }
+  function lsnPause(k) {
     if (lsnAudio && !lsnAudio.paused) { try { lsnAudio.pause(); } catch (e) {} }
-    if (lsnKey) lsnState(lsnKey).playing = false;
+    var key = k || lsnKey;
+    if (key) lsnState(key).playing = false;
+    lsnSync(key);
   }
   function lsnPlay(k) {
     var L = LESSON_LISTEN[k]; if (!L) return;
     TTS.stop();
+    if (typeof listenAudio !== 'undefined' && listenAudio && !listenAudio.paused) {
+      try { listenAudio.pause(); } catch (e) {}
+      state.listen.playing = false; state.listen.finished = false;
+    }
     if (!lsnAudio) {
       lsnAudio = document.createElement('audio');
       lsnAudio.preload = 'auto';
@@ -943,9 +1041,14 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
     var box = h('div', { class: 'listen-box' });
     var r1 = h('div', { class: 'btnrow' });
     add(r1, iconBtn('اسمع المقطع', 'primary', function () { lsnPlay(k); }, 'play'));
-    if (st.played) add(r1, iconBtn('اسمع تاني', 'secondary', function () { lsnPlay(k); }, 'replay'));
+    lsnReplayBtn = iconBtn('اسمع تاني', 'secondary', function () { lsnPlay(k); }, 'replay');
+    add(r1, lsnReplayBtn);
+    lsnStopBtn = iconBtn('وقّف', 'secondary stopbtn', function () { lsnPause(k); }, 'stop');
+    add(r1, lsnStopBtn);
     add(box, r1);
-    add(box, h('p', { class: 'listen-status', text: lsnStatus(L, st) }));
+    lsnStatusEl = h('p', { class: 'listen-status', text: lsnStatus(L, st) });
+    add(box, lsnStatusEl);
+    lsnSync(k);
     add(box, h('p', { class: 'listen-src', text: L.source }));
     add(wrap, box);
     var rb = h('div', { class: 'btnrow' });
@@ -1010,6 +1113,7 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
   function playClip() {
     var a = audioEl();
     TTS.stop();
+    if (typeof lsnPause === 'function') { try { lsnPause(); } catch (e) {} }
     try { a.pause(); a.currentTime = 0; } catch (e) {}
     state.listen.played = true;
     state.listen.finished = false;
@@ -1019,6 +1123,13 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
       state.listen.playing = false; state.listen.failed = true;
       if (state.tab === 'listen') go();
     });
+    go();
+  }
+  function stopClip() {
+    var a = audioEl();
+    try { a.pause(); } catch (e) {}
+    state.listen.playing = false;
+    state.listen.finished = false;
     go();
   }
   function listenStatus() {
@@ -1069,7 +1180,12 @@ window.DATA = {"lessons":[{"n":1,"title_ar":"التحية والتعريف با�
     var box = h('div', { class: 'listen-box' });
     var row1 = h('div', { class: 'btnrow' });
     add(row1, iconBtn('اسمع المقطع', 'primary', function () { playClip(); }, 'play'));
-    if (st.played) add(row1, iconBtn('اسمع تاني', 'secondary', function () { playClip(); }, 'replay'));
+    var rp2 = iconBtn('اسمع تاني', 'secondary', function () { playClip(); }, 'replay');
+    if (!st.played) rp2.className += ' is-off';
+    add(row1, rp2);
+    var sp2 = iconBtn('وقّف', 'secondary stopbtn', function () { stopClip(); }, 'stop');
+    if (!st.playing) { sp2.className += ' is-off'; sp2.disabled = true; sp2.setAttribute('aria-hidden', 'true'); }
+    add(row1, sp2);
     add(box, row1);
     add(box, h('p', { class: 'listen-status', text: listenStatus() }));
     if (LISTEN.source) add(box, h('p', { class: 'listen-src', text: LISTEN.source }));
